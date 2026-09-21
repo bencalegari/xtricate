@@ -38,9 +38,10 @@
           <% end %>
           <div style="margin-top:6px; font-size:12px; color:#9ca3af;">
             <% if (ts = format_time(unit[:at])) %><span><%= ts %></span><% end %>
-            <% if (link = rt.quoted_permalink || rt.permalink) %>
+            <% links = view_links(rt, prefer_quoted: true) %>
+            <% unless links.empty? %>
               <% if ts %> &middot; <% end %>
-              <a href="<%= h(link) %>" style="color:#6b7280; text-decoration:none;"><%= view_label(rt) %> &rarr;</a>
+              <%= links %>
             <% end %>
           </div>
         </div>
@@ -91,9 +92,10 @@
 
           <div style="margin-top:6px; font-size:12px; color:#9ca3af;">
             <% if (ts = format_time(t.created_at)) %><span><%= ts %></span><% end %>
-            <% if (link = t.permalink) %>
+            <% links = view_links(t) %>
+            <% unless links.empty? %>
               <% if ts %> &middot; <% end %>
-              <a href="<%= h(link) %>" style="color:#6b7280; text-decoration:none;"><%= view_label(t) %> &rarr;</a>
+              <%= links %>
             <% end %>
           </div>
         </div>

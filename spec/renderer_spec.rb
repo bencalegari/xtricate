@@ -187,7 +187,7 @@ RSpec.describe Xtricate::Renderer do
       )
 
       expect(html).to include(
-        %(<a href="https://twitterwebviewer.com/?tweet=2082569821955539065" ) +
+        %(<a href="https://twitterviewer.net/RealVanJackson/status/2082569821955539065" ) +
         %(style="color:#1d4ed8; text-decoration:none;">https://t.co/oDs4KGFv8e</a>)
       )
     end
@@ -198,7 +198,7 @@ RSpec.describe Xtricate::Renderer do
         "https://t.co/zqbtf8c6gy" => "https://x.com/_waleedshahid/status/2084456651588055410/photo/1"
       )
 
-      expect(html).to include(%(href="https://twitterwebviewer.com/?tweet=2084456651588055410"))
+      expect(html).to include(%(href="https://twitterviewer.net/_waleedshahid/status/2084456651588055410"))
     end
 
     it "leaves a t.co that expands to an article pointing at the t.co" do
@@ -220,7 +220,7 @@ RSpec.describe Xtricate::Renderer do
       html = renderer.render_tweet_text("see https://x.com/RealVanJackson/status/2082569821955539065")
 
       expect(html).to include(
-        %(href="https://twitterwebviewer.com/?tweet=2082569821955539065" ) +
+        %(href="https://twitterviewer.net/RealVanJackson/status/2082569821955539065" ) +
         %(style="color:#1d4ed8; text-decoration:none;">) +
         "https://x.com/RealVanJackson/status/2082569821955539065</a>"
       )
@@ -261,6 +261,83 @@ RSpec.describe Xtricate::Renderer do
     end
   end
 
+  describe "#view_links" do
+    def hrefs(html) = html.scan(/href="([^"]+)"/).flatten
+    def labels(html) = html.scan(/>([^<]+)<\/a>/).flatten
+
+    it "gives a twitter card three ways in, so one dead host is not a dead link" do
+      html = renderer.view_links(original(id: "5", author: "alice"))
+
+      expect(hrefs(html)).to eq([
+        "https://twitterviewer.net/alice/status/5",
+        "https://platform.twitter.com/embed/Tweet.html?id=5",
+        "https://x.com/alice/status/5"
+      ])
+      expect(labels(html)).to eq(["View on Twitter", "Embed", "Original"])
+    end
+
+    it "separates the anchors and keeps the trailing arrow outside them" do
+      html = renderer.view_links(original(id: "5", author: "alice"))
+
+      expect(html).to include("</a> &middot; <a")
+      expect(html).to end_with("</a> &rarr;")
+    end
+
+    it "gives a bluesky card one link, since bsky.app needs no viewer" do
+      t = Xtricate::Tweet.new(source: :bluesky, id: "abc", author: "alice.bsky.social",
+                              kind: :original, text: "hi")
+      html = renderer.view_links(t)
+
+      expect(hrefs(html)).to eq(["https://bsky.app/profile/alice.bsky.social/post/abc"])
+      expect(labels(html)).to eq(["View on Bluesky"])
+    end
+
+    it "points a retweet's links at the amplified post, not the retweeter's copy" do
+      html = renderer.view_links(retweet(id: "200", by: "will", of: "100", from: "seth"),
+                                 prefer_quoted: true)
+
+      expect(hrefs(html)).to eq([
+        "https://twitterviewer.net/seth/status/100",
+        "https://platform.twitter.com/embed/Tweet.html?id=100",
+        "https://x.com/seth/status/100"
+      ])
+    end
+
+    it "falls back to the retweeter's own post when the amplified id is missing" do
+      html = renderer.view_links(retweet(id: "200", by: "will", of: nil, from: "seth"),
+                                 prefer_quoted: true)
+
+      expect(hrefs(html)).to include("https://twitterviewer.net/will/status/200")
+    end
+
+    it "shows a fallback url once rather than twice under two labels" do
+      t = tweet(id: "", author: "", kind: :original, text: "hi",
+                url: "https://x.com/i/status/5")
+      html = renderer.view_links(t)
+
+      expect(hrefs(html)).to eq(["https://x.com/i/status/5"])
+    end
+
+    it "renders nothing when there is no url to offer at all" do
+      expect(renderer.view_links(tweet(id: "", author: "", kind: :original, text: "hi"))).to eq("")
+      expect(renderer.view_links(nil)).to eq("")
+    end
+
+    it "omits the whole footer row when there is nothing to link" do
+      t = tweet(id: "", author: "", kind: :original, text: "hi", created_at: nil)
+
+      expect(renderer.render_units([t])).not_to include("&rarr;")
+    end
+
+    it "shows all three anchors on a rendered card" do
+      html = renderer.render_units([original(id: "5", author: "alice")])
+
+      expect(html).to include("https://twitterviewer.net/alice/status/5")
+      expect(html).to include("https://platform.twitter.com/embed/Tweet.html?id=5")
+      expect(html).to include("https://x.com/alice/status/5")
+    end
+  end
+
   describe "#render_media" do
     def photo(url:, thumb:, alt: nil)
       Xtricate::MediaItem.new(type: :photo, url: url, thumb: thumb, alt: alt)
@@ -297,14 +374,14 @@ RSpec.describe Xtricate::Renderer do
       t = tweet(id: "500", author: "trey", kind: :original, text: "clip")
       html = renderer.render_media([video(thumb: "https://pbs.twimg.com/ext_tw_video_thumb/1.jpg")], t)
 
-      expect(html).to include(%(href="https://twitterwebviewer.com/?tweet=500"))
+      expect(html).to include(%(href="https://twitterviewer.net/trey/status/500"))
     end
 
     it "sends a retweeted video to the original post rather than the retweet" do
       rt = retweet(id: "200", by: "will", of: "100", from: "seth")
       html = renderer.render_media([video(thumb: "https://pbs.twimg.com/ext_tw_video_thumb/1.jpg")], rt)
 
-      expect(html).to include(%(href="https://twitterwebviewer.com/?tweet=100"))
+      expect(html).to include(%(href="https://twitterviewer.net/seth/status/100"))
     end
 
     it "links a bluesky photo to the fullsize url it came with" do

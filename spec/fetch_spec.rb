@@ -98,7 +98,7 @@ RSpec.describe Xtricate::Fetch do
 
       expect(t.quoted_id).to be_nil
       expect(t.quoted_permalink).to be_nil
-      expect(t.permalink).to eq("https://twitterwebviewer.com/?tweet=200")
+      expect(t.permalink).to eq("https://twitterviewer.net/willmenaker/status/200")
     end
 
     it "drops a post with nothing to show at all" do

@@ -139,6 +139,40 @@ module Xtricate
       tweet&.source == :bluesky ? "View on Bluesky" : "View on Twitter"
     end
 
+    def view_links(tweet, prefer_quoted: false)
+      return "" if tweet.nil?
+
+      anchors =
+        if tweet.source == :bluesky
+          link = (prefer_quoted && tweet.quoted_permalink) || tweet.permalink
+          [[link, view_label(tweet)]]
+        else
+          author, id = link_target(tweet, prefer_quoted)
+          [
+            [Xtricate.post_url(author, id) || tweet.url, view_label(tweet)],
+            [Xtricate.embed_url(id), "Embed"],
+            [Xtricate.status_url(author, id) || tweet.url, "Original"]
+          ]
+        end
+
+      anchors = anchors.reject { |href, _| href.nil? || href.to_s.empty? }.uniq(&:first)
+      return "" if anchors.empty?
+
+      anchors.map { |href, label| view_anchor(href, label) }.join(" &middot; ") + " &rarr;"
+    end
+
+    def link_target(tweet, prefer_quoted)
+      if prefer_quoted && !tweet.quoted_id.to_s.empty?
+        [tweet.quoted_author, tweet.quoted_id]
+      else
+        [tweet.author, tweet.id]
+      end
+    end
+
+    def view_anchor(href, label)
+      %(<a href="#{h(href)}" style="color:#6b7280; text-decoration:none;">#{label}</a>)
+    end
+
     # Inline media thumbnails for tweet/post cards. Up to 4 per card, capped to
     # keep the email tight. Returns "" if there's no media.
     def render_media(items, tweet = nil)

@@ -1,13 +1,39 @@
 module Xtricate
-  # Twitter permalinks go through twitterwebviewer.com, which renders a post
-  # (including video) without a logged-in account. It takes the bare tweet id.
-  TWITTER_VIEWER = "https://twitterwebviewer.com/?tweet=".freeze
+  DEFAULT_TWITTER_VIEWER = "https://twitterviewer.net".freeze
+  TWITTER_EMBED = "https://platform.twitter.com/embed/Tweet.html?id=".freeze
 
-  STATUS_URL = %r{(?:twitter|x)\.com/[^/\s]+/status/(\d+)}.freeze
+  STATUS_URL = %r{(?:twitter|x)\.com/([^/\s]+)/status/(\d+)}.freeze
+
+  def self.viewer_base
+    ENV.fetch("XTRICATE_TWITTER_VIEWER", DEFAULT_TWITTER_VIEWER).chomp("/")
+  end
+
+  def self.post_url(author, id)
+    handle = normalize_handle(author)
+    return nil if id.to_s.empty? || handle.nil? || handle == "i"
+
+    "#{viewer_base}/#{handle}/status/#{id}"
+  end
+
+  def self.embed_url(id)
+    id.to_s.empty? ? nil : "#{TWITTER_EMBED}#{id}"
+  end
+
+  def self.status_url(author, id)
+    handle = normalize_handle(author)
+    return nil if id.to_s.empty? || handle.nil?
+
+    "https://x.com/#{handle}/status/#{id}"
+  end
 
   def self.viewer_url(url)
-    id = url.to_s[STATUS_URL, 1]
-    id && "#{TWITTER_VIEWER}#{id}"
+    m = STATUS_URL.match(url.to_s)
+    m && post_url(m[1], m[2])
+  end
+
+  def self.normalize_handle(author)
+    handle = author.to_s.delete_prefix("@")
+    handle.empty? ? nil : handle
   end
 
   # A media attachment on a tweet/post: photo, video preview, or animated gif.
@@ -69,7 +95,7 @@ module Xtricate
       when :bluesky
         url || (!id.to_s.empty? && author ? "https://bsky.app/profile/#{author}/post/#{id}" : nil)
       else
-        id.to_s.empty? ? url : "#{TWITTER_VIEWER}#{id}"
+        Xtricate.post_url(author, id) || url
       end
     end
 
@@ -79,7 +105,7 @@ module Xtricate
       case source
       when :bluesky
         quoted_author ? "https://bsky.app/profile/#{quoted_author}/post/#{quoted_id}" : nil
-      else "#{TWITTER_VIEWER}#{quoted_id}"
+      else Xtricate.post_url(quoted_author, quoted_id)
       end
     end
 

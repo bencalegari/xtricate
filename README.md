@@ -49,6 +49,7 @@ cp .env.example .env   # API keys only
 | `TWITTERAPI_IO_KEY` | twitterapi.io dashboard → API Key | Add a few $ of balance. Not your Twitter login. |
 | `ANTHROPIC_API_KEY` | console.anthropic.com → API Keys | Separate from any Claude subscription; pay-as-you-go. Starts with `sk-ant-`. |
 | `GMAIL_ADDRESS` / `GMAIL_APP_PASSWORD` | myaccount.google.com → Security → App passwords | Requires 2-Step Verification on. Only needed for live email, not `--dry-run`. |
+| `XTRICATE_TWITTER_VIEWER` | optional | Logged-out viewer for tweet permalinks. Defaults to `https://twitterviewer.net`. Set this if that host disappears — X Corp takes these down periodically (twitterwebviewer.com, nitter.net and xcancel.com all went dark in August 2026). Each card also links to X's own embed and the raw x.com URL, so a dead viewer is not a dead digest. |
 
 > If your work Google Workspace blocks app passwords, use a personal Gmail, or
 > stick with `--dry-run` until you sort out delivery.
