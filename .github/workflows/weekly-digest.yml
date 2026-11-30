@@ -1,9 +1,10 @@
 name: Weekly Twitter Digest
 
 on:
+  repository_dispatch:
+    types: [weekly-digest]
   schedule:
-    # 13:00 UTC every Monday (~8am ET / 6am MT). Adjust as you like.
-    - cron: "0 13 * * 1"
+    - cron: "17 17 * * 1"
   workflow_dispatch: # lets you trigger a run manually from the Actions tab
     inputs:
       since:
@@ -16,7 +17,39 @@ on:
         default: ""
 
 jobs:
+  guard:
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+    outputs:
+      send: ${{ steps.recent.outputs.send }}
+    steps:
+      - name: Skip the scheduled fallback when a digest already succeeded in the last 24h
+        id: recent
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" != "schedule" ]; then
+            echo "send=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          since=$(date -u -d '24 hours ago' +%Y-%m-%dT%H:%M:%SZ)
+          count=$(gh api --method GET \
+            "repos/$GITHUB_REPOSITORY/actions/workflows/weekly-digest.yml/runs" \
+            -f status=success -f created=">$since" -f per_page=100 \
+            --jq "[.workflow_runs[] | select(.id != $GITHUB_RUN_ID)] | length")
+          if [ "$count" -gt 0 ]; then
+            echo "send=false" >> "$GITHUB_OUTPUT"
+            echo "Found $count successful digest run(s) since $since; skipping fallback." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "send=true" >> "$GITHUB_OUTPUT"
+            echo "No successful digest run since $since; running fallback." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
   digest:
+    needs: guard
+    if: needs.guard.outputs.send == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -35,6 +68,6 @@ jobs:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           GMAIL_ADDRESS: ${{ secrets.GMAIL_ADDRESS }}
           GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
-          XTRICATE_SINCE: ${{ inputs.since }}
-          XTRICATE_UNTIL: ${{ inputs.until }}
+          XTRICATE_SINCE: ${{ inputs.since || github.event.client_payload.since }}
+          XTRICATE_UNTIL: ${{ inputs.until || github.event.client_payload.until }}
         run: bundle exec bin/digest
