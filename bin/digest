@@ -106,6 +106,7 @@ twitter_thread = nil
 if twitter_handles.any?
   twitter_fetcher = Xtricate::Fetch.new(
     api_key: config.twitterapi_key,
+    reader: config.twitter_reader,
     since: fetch_since,
     until_at: fetch_until,
     max_per_account: config.max_tweets_per_account,
@@ -114,7 +115,7 @@ if twitter_handles.any?
     logger: log
   )
   twitter_thread = Thread.new do
-    log.puts "Fetching from twitterapi.io..."
+    log.puts "Fetching Twitter timelines via #{config.twitter_reader}..."
     twitter_fetcher.fetch_all(twitter_handles)
   end
 end

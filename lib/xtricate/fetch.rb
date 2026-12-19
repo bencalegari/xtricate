@@ -10,16 +10,16 @@ require_relative "http"
 require_relative "pool"
 
 module Xtricate
-  # Pulls recent tweets for each followed account from twitterapi.io and
+  # Pulls recent tweets for each followed account from the selected reader and
   # normalizes them into Tweet structs. Stateless: a rolling window keyed off
   # each tweet's timestamp, so there's nothing to persist between runs.
   #
-  # API: GET https://api.twitterapi.io/twitter/user/last_tweets
+  # API: GET /twitter/user/last_tweets
   #   auth header: x-api-key
   #   params: userName, cursor
   # Response is parsed defensively (field names vary), degrading gracefully.
   class Fetch
-    BASE_URL = "https://api.twitterapi.io".freeze
+    ORIGINS = { twitterapi: "https://api.twitterapi.io", blipbird: "https://api.blipbird.com" }.freeze
     ENDPOINT = "/twitter/user/last_tweets".freeze
     RT_PREFIX = /\ART @([A-Za-z0-9_]{1,15}):\s*/.freeze
     CARD_IMAGE_KEYS = %w[
@@ -32,7 +32,7 @@ module Xtricate
     attr_reader :failures
 
     def initialize(api_key:, since:, until_at: nil, max_per_account: 100, reply_handles: [], qps: 4,
-                   max_retries: 3, conn: nil, throttle: nil, sleeper: nil, logger: nil)
+                   reader: :twitterapi, max_retries: 3, conn: nil, throttle: nil, sleeper: nil, logger: nil)
       @api_key = api_key
       @since = since
       @until_at = until_at
@@ -40,7 +40,7 @@ module Xtricate
       @reply_handles = reply_handles.map { |h| h.to_s.downcase }.to_set
       @max_retries = max_retries
       @logger = logger
-      @conn = conn || build_conn
+      @conn = conn || build_conn(reader)
       @throttle = throttle || Throttle.new(qps: qps)
       @sleeper = sleeper || ->(seconds) { sleep(seconds) }
       @threads = [(qps * 2).ceil, 1].max
@@ -102,8 +102,8 @@ module Xtricate
       @until_at && tweet.created_at && tweet.created_at >= @until_at
     end
 
-    def build_conn
-      Faraday.new(url: BASE_URL) do |f|
+    def build_conn(reader)
+      Faraday.new(url: ORIGINS.fetch(reader)) do |f|
         f.headers["x-api-key"] = @api_key
         f.options.timeout = 30
         f.options.open_timeout = 10
@@ -118,7 +118,10 @@ module Xtricate
         resp = @conn.get(ENDPOINT, params)
         raise_unless_ok(resp)
 
-        JSON.parse(resp.body)
+        body = JSON.parse(resp.body)
+        raise Http::Error.new(status: resp.status, body: "timeline lookup failed") if body["status"] == "error"
+
+        body
       end
     end
 
