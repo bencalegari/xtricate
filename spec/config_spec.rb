@@ -1,7 +1,7 @@
 RSpec.describe Xtricate::Config do
   def config(**env)
     original = ENV.to_hash
-    %w[TWITTERAPI_IO_KEY ANTHROPIC_API_KEY GMAIL_ADDRESS GMAIL_APP_PASSWORD
+    %w[BLIPBIRD_API_KEY TWITTERAPI_IO_KEY ANTHROPIC_API_KEY GMAIL_ADDRESS GMAIL_APP_PASSWORD
        XTRICATE_SUBSCRIBERS].each { |k| ENV.delete(k) }
     env.each { |k, v| ENV[k.to_s] = v }
     described_class.new("timezone" => "America/Denver", "lookback_days" => 5)
@@ -11,6 +11,13 @@ RSpec.describe Xtricate::Config do
 
   let(:all_keys) do
     { TWITTERAPI_IO_KEY: "t", ANTHROPIC_API_KEY: "a", GMAIL_ADDRESS: "g", GMAIL_APP_PASSWORD: "p" }
+  end
+
+  it "keeps the chosen reader and key paired" do
+    c = config(TWITTERAPI_IO_KEY: "legacy", BLIPBIRD_API_KEY: " new ")
+    expect([c.twitter_reader, c.twitterapi_key]).to eq([:blipbird, "new"])
+    c = config(TWITTERAPI_IO_KEY: "legacy", BLIPBIRD_API_KEY: " ")
+    expect([c.twitter_reader, c.twitterapi_key]).to eq([:twitterapi, "legacy"])
   end
 
   describe "defaults" do

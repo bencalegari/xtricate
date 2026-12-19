@@ -301,6 +301,22 @@ RSpec.describe Xtricate::Fetch do
       )
     end
 
+    it "uses the selected origin without changing the default" do
+      expect(Faraday).to receive(:new).with(url: "https://api.blipbird.com").and_call_original
+      expect(Faraday).to receive(:new).with(url: "https://api.twitterapi.io").and_call_original
+      described_class.new(api_key: "new", since: Time.at(0), reader: :blipbird)
+      described_class.new(api_key: "old", since: Time.at(0))
+    end
+
+    it "records a failed account rather than reporting a quiet week on an API error" do
+      response = Response.new(status: 200, body: JSON.generate("status" => "error"), headers: {})
+      conn = RecordingConn.new([response])
+      reader = fetcher_for(conn)
+      expect(reader.fetch_account("example")).to eq([])
+      expect(reader.failures).to eq(["example"])
+      expect(conn.calls.size).to eq(1)
+    end
+
     describe "window bounds" do
       def tweet_at(id, time)
         { "id" => id, "author" => { "userName" => "dril" }, "text" => "post #{id}",
