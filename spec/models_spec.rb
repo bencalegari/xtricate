@@ -10,10 +10,16 @@ RSpec.describe Xtricate do
   def tweet(**attrs) = Xtricate::Tweet.new(source: :twitter, **attrs)
 
   describe ".viewer_base" do
-    it "defaults to twitterviewer.net" do
+    it "defaults to xcopy.uk" do
       ENV.delete("XTRICATE_TWITTER_VIEWER")
 
-      expect(described_class.viewer_base).to eq("https://twitterviewer.net")
+      expect(described_class.viewer_base).to eq("https://xcopy.uk")
+    end
+
+    it "treats a blank override as unset, since an empty .env line or unset GitHub var arrives as \"\"" do
+      ENV["XTRICATE_TWITTER_VIEWER"] = " "
+
+      expect(described_class.post_url("alice", "5")).to eq("https://xcopy.uk/alice/status/5")
     end
 
     it "takes an override so a takedown is a config change, not a code change" do
@@ -31,11 +37,11 @@ RSpec.describe Xtricate do
 
   describe ".post_url" do
     it "builds the viewer's /<handle>/status/<id> route" do
-      expect(described_class.post_url("alice", "5")).to eq("https://twitterviewer.net/alice/status/5")
+      expect(described_class.post_url("alice", "5")).to eq("https://xcopy.uk/alice/status/5")
     end
 
     it "tolerates a leading @ on the handle" do
-      expect(described_class.post_url("@alice", "5")).to eq("https://twitterviewer.net/alice/status/5")
+      expect(described_class.post_url("@alice", "5")).to eq("https://xcopy.uk/alice/status/5")
     end
 
     it "is nil without an author, since the viewer route cannot be built from an id alone" do
@@ -82,12 +88,12 @@ RSpec.describe Xtricate do
   describe ".viewer_url" do
     it "carries the handle over from an x.com status link" do
       expect(described_class.viewer_url("https://x.com/alice/status/5?s=20"))
-        .to eq("https://twitterviewer.net/alice/status/5")
+        .to eq("https://xcopy.uk/alice/status/5")
     end
 
     it "carries the handle over from a legacy twitter.com status link" do
       expect(described_class.viewer_url("https://twitter.com/alice/status/5"))
-        .to eq("https://twitterviewer.net/alice/status/5")
+        .to eq("https://xcopy.uk/alice/status/5")
     end
 
     it "is nil for an /i/status/ link, which has no handle to route with" do
@@ -102,7 +108,7 @@ RSpec.describe Xtricate do
   describe Xtricate::Tweet do
     it "sends a twitter permalink through the viewer" do
       expect(tweet(id: "5", author: "alice").permalink)
-        .to eq("https://twitterviewer.net/alice/status/5")
+        .to eq("https://xcopy.uk/alice/status/5")
     end
 
     it "falls back to the raw url when the viewer route cannot be built" do
@@ -112,7 +118,7 @@ RSpec.describe Xtricate do
 
     it "sends a quoted permalink through the viewer using the quoted author" do
       expect(tweet(id: "5", author: "alice", quoted_id: "9", quoted_author: "bob").quoted_permalink)
-        .to eq("https://twitterviewer.net/bob/status/9")
+        .to eq("https://xcopy.uk/bob/status/9")
     end
 
     it "leaves a quoted permalink nil when the quoted author is unknown" do

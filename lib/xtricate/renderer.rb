@@ -134,23 +134,18 @@ module Xtricate
     def type_label(type) = TYPE_LABELS.fetch(type, "Other")
     def type_color(type) = TYPE_COLORS.fetch(type, TYPE_COLORS["other"])
 
-    # "View on Twitter" or "View on Bluesky" depending on a tweet's source.
-    def view_label(tweet)
-      tweet&.source == :bluesky ? "View on Bluesky" : "View on Twitter"
-    end
-
     def view_links(tweet, prefer_quoted: false)
       return "" if tweet.nil?
 
       anchors =
         if tweet.source == :bluesky
           link = (prefer_quoted && tweet.quoted_permalink) || tweet.permalink
-          [[link, view_label(tweet)]]
+          [[link, "View on Bluesky"]]
         else
           author, id = link_target(tweet, prefer_quoted)
           [
-            [Xtricate.post_url(author, id) || tweet.url, view_label(tweet)],
-            [Xtricate.embed_url(id), "Embed"],
+            [Xtricate.post_url(author, id) || tweet.url, "Logged Out Viewer"],
+            [Xtricate.embed_url(id), "Twitter Embed"],
             [Xtricate.status_url(author, id) || tweet.url, "Original"]
           ]
         end

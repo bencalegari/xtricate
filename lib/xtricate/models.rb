@@ -1,11 +1,13 @@
 module Xtricate
-  DEFAULT_TWITTER_VIEWER = "https://twitterviewer.net".freeze
+  DEFAULT_TWITTER_VIEWER = "https://xcopy.uk".freeze
   TWITTER_EMBED = "https://platform.twitter.com/embed/Tweet.html?id=".freeze
 
   STATUS_URL = %r{(?:twitter|x)\.com/([^/\s]+)/status/(\d+)}.freeze
 
   def self.viewer_base
-    ENV.fetch("XTRICATE_TWITTER_VIEWER", DEFAULT_TWITTER_VIEWER).chomp("/")
+    # Blank counts as unset: an empty `.env` line or an unset GitHub var arrives as "".
+    base = ENV["XTRICATE_TWITTER_VIEWER"].to_s.strip
+    (base.empty? ? DEFAULT_TWITTER_VIEWER : base).chomp("/")
   end
 
   def self.post_url(author, id)

@@ -49,7 +49,7 @@ cp .env.example .env   # API keys only
 | `XQUIK_API_KEY` | dashboard.xquik.com → API Keys | Starts with `xq_`. Add a few $ of credits. Not your Twitter login. |
 | `ANTHROPIC_API_KEY` | console.anthropic.com → API Keys | Separate from any Claude subscription; pay-as-you-go. Starts with `sk-ant-`. |
 | `GMAIL_ADDRESS` / `GMAIL_APP_PASSWORD` | myaccount.google.com → Security → App passwords | Requires 2-Step Verification on. Only needed for live email, not `--dry-run`. |
-| `XTRICATE_TWITTER_VIEWER` | optional | Logged-out viewer for tweet permalinks. Defaults to `https://twitterviewer.net`. Set this if that host disappears — X Corp takes these down periodically (twitterwebviewer.com, nitter.net and xcancel.com all went dark in August 2026). Each card also links to X's own embed and the raw x.com URL, so a dead viewer is not a dead digest. |
+| `XTRICATE_TWITTER_VIEWER` | optional | Logged-out viewer for tweet permalinks; must serve `/<handle>/status/<id>`. Defaults to `https://xcopy.uk` (a Nitter fork). Set this if that host disappears — X Corp takes these down periodically (twitterwebviewer.com, nitter.net and xcancel.com went dark in August–September 2026, twitterviewer.net in December). Check [status.d420.net](https://status.d420.net/) for live Nitter instances. In CI, set it as a repo **variable**. Each card also links to X's own embed and the raw x.com URL, so a dead viewer is not a dead digest. |
 
 > If your work Google Workspace blocks app passwords, use a personal Gmail, or
 > stick with `--dry-run` until you sort out delivery.
@@ -161,7 +161,8 @@ parsing, gist loading, per-subscriber slicing and timezones, and the renderer's 
 1. Push this repo to GitHub.
 2. Repo → **Settings → Secrets and variables → Actions** → add:
    `XTRICATE_SUBSCRIBERS`, `XQUIK_API_KEY`, `ANTHROPIC_API_KEY`, `GMAIL_ADDRESS`,
-   `GMAIL_APP_PASSWORD`.
+   `GMAIL_APP_PASSWORD`. Optionally add an `XTRICATE_TWITTER_VIEWER` variable to swap the
+   tweet viewer without a code change.
 3. Only `config.yml` is committed; everything personal lives in secrets and gists.
 4. The workflow in `.github/workflows/weekly-digest.yml` runs every Monday. Use the
    **Actions** tab → *Weekly Twitter Digest* → **Run workflow** to trigger a test run. That form
