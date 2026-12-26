@@ -64,7 +64,7 @@ jobs:
         env:
           XTRICATE_SUBSCRIBERS: ${{ vars.XTRICATE_SUBSCRIBERS }}
           XTRICATE_GIST_TOKEN: ${{ secrets.XTRICATE_GIST_TOKEN }}
-          TWITTERAPI_IO_KEY: ${{ secrets.TWITTERAPI_IO_KEY }}
+          XQUIK_API_KEY: ${{ secrets.XQUIK_API_KEY }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           GMAIL_ADDRESS: ${{ secrets.GMAIL_ADDRESS }}
           GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}

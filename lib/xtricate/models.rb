@@ -46,7 +46,7 @@ module Xtricate
   # place the real headline exists. `url` is the expanded article URL.
   LinkPreview = Struct.new(:url, :title, :description, :image, :site, keyword_init: true)
 
-  # A single post from a followed account, normalized from twitterapi.io OR
+  # A single post from a followed account, normalized from Xquik OR
   # Bluesky's getAuthorFeed. `source` distinguishes them so the renderer can
   # build the right permalinks and badges. The shared model lets the rest of
   # the pipeline (clustering, themes, articles) treat both identically.

@@ -3,6 +3,7 @@ require "json"
 require "time"
 
 require "set"
+require "uri"
 
 require_relative "models"
 require_relative "entities"
@@ -10,17 +11,20 @@ require_relative "http"
 require_relative "pool"
 
 module Xtricate
-  # Pulls recent tweets for each followed account from twitterapi.io and
-  # normalizes them into Tweet structs. Stateless: a rolling window keyed off
-  # each tweet's timestamp, so there's nothing to persist between runs.
+  # Pulls recent tweets for each followed account from Xquik and normalizes
+  # them into Tweet structs. Stateless: a rolling window keyed off each tweet's
+  # timestamp, so there's nothing to persist between runs.
   #
-  # API: GET https://api.twitterapi.io/twitter/user/last_tweets
+  # API: GET https://xquik.com/api/v1/x/users/{username}/tweets
   #   auth header: x-api-key
-  #   params: userName, cursor
-  # Response is parsed defensively (field names vary), degrading gracefully.
+  #   params: cursor, includeReplies, sinceTime, untilTime, pageSize
+  #   docs: https://docs.xquik.com/api-reference/x/user-tweets
+  # Billed per tweet returned, so the window goes to the server: only in-window
+  # posts are paid for. Optional fields are omitted when X doesn't send them.
   class Fetch
-    BASE_URL = "https://api.twitterapi.io".freeze
-    ENDPOINT = "/twitter/user/last_tweets".freeze
+    BASE_URL = "https://xquik.com".freeze
+    ENDPOINT = "/api/v1/x/users/%s/tweets".freeze
+    MAX_PAGES = 20 # hard safety stop on pagination
     RT_PREFIX = /\ART @([A-Za-z0-9_]{1,15}):\s*/.freeze
     CARD_IMAGE_KEYS = %w[
       photo_image_full_size_large summary_photo_image_large thumbnail_image_large
@@ -68,25 +72,30 @@ module Xtricate
 
       loop do
         body = request(handle, cursor)
-        raw = extract_tweets(body)
-        break if raw.empty?
 
-        raw.each do |t|
+        Array(body["tweets"]).each do |t|
           tweet = normalize(t, fallback_author: handle)
           next if tweet.nil?
-          # Tweets come newest-first; stop the whole account once we cross the cutoff.
-          return tweets if tweet.created_at && tweet.created_at < @since
           next if too_new?(tweet)
+
+          if too_old?(tweet)
+            # Page 1 leads with the pinned post whatever its age, so an old pin
+            # says nothing about what follows it.
+            next if t["isPinned"]
+
+            # Otherwise posts come newest-first; stop the whole account here.
+            return tweets
+          end
 
           tweets << tweet
           return tweets if tweets.size >= @max_per_account
         end
 
-        cursor = body["next_cursor"] || body.dig("data", "next_cursor")
-        has_next = body["has_next_page"] || body.dig("data", "has_next_page")
+        # A page can come back empty and still report more; the flag decides.
+        cursor = body["next_cursor"]
         pages += 1
-        break unless has_next && cursor && !cursor.to_s.empty?
-        break if pages >= 20 # hard safety stop on pagination
+        break unless body["has_next_page"] && cursor && !cursor.to_s.empty?
+        break if pages >= MAX_PAGES
       end
 
       tweets
@@ -102,6 +111,10 @@ module Xtricate
       @until_at && tweet.created_at && tweet.created_at >= @until_at
     end
 
+    def too_old?(tweet)
+      tweet.created_at && tweet.created_at < @since
+    end
+
     def build_conn
       Faraday.new(url: BASE_URL) do |f|
         f.headers["x-api-key"] = @api_key
@@ -113,24 +126,21 @@ module Xtricate
 
     def request(handle, cursor)
       with_retries("@#{handle}") do
-        params = { userName: handle, includeReplies: replies_for?(handle) }
+        params = {
+          includeReplies: replies_for?(handle),
+          sinceTime: @since.getutc.iso8601,
+          pageSize: @max_per_account
+        }
+        params[:untilTime] = @until_at.getutc.iso8601 if @until_at
         params[:cursor] = cursor if cursor && !cursor.to_s.empty?
-        resp = @conn.get(ENDPOINT, params)
+        resp = @conn.get(format(ENDPOINT, URI.encode_www_form_component(handle)), params)
         raise_unless_ok(resp)
 
         JSON.parse(resp.body)
       end
     end
 
-    def extract_tweets(body)
-      tweets =
-        body.dig("data", "tweets") ||
-        body["tweets"] ||
-        (body["data"].is_a?(Array) ? body["data"] : nil)
-      Array(tweets)
-    end
-
-    # Map a raw twitterapi.io tweet object to a Tweet struct, or nil if unusable.
+    # Map a raw Xquik tweet object to a Tweet struct, or nil if unusable.
     def normalize(t, fallback_author:)
       return nil unless t.is_a?(Hash)
 
@@ -143,12 +153,12 @@ module Xtricate
         return nil
       end
 
-      retweeted = t["retweeted_tweet"] || t["retweet"]
-      quoted    = t["quoted_tweet"] || t["quote"]
+      retweeted = t["retweeted_tweet"]
+      quoted    = t["quoted_tweet"]
 
       kind =
-        if retweeted then :retweet
-        elsif quoted || t["isQuote"] then :quote
+        if retweeted || t["isRetweet"] then :retweet
+        elsif quoted || t["isQuoteStatus"] then :quote
         else :original
         end
 
@@ -157,20 +167,15 @@ module Xtricate
       urls = extract_urls(content_src) + extract_urls(quoted)
       media = extract_media(content_src) + extract_media(quoted)
 
-      # twitterapi.io exposes the conversation id as `conversationId` (or rarely
-      # `conversation_id_str`). When present, this lets us detect self-threads.
-      conv_id = t["conversationId"] || t["conversation_id"] || t["conversation_id_str"]
-      in_reply_to = t["inReplyToId"] || t["in_reply_to_status_id_str"] || t["in_reply_to_status_id"]
-
       quoted_src = retweeted || quoted
       # Second level: the post in quoted_src may itself be a quote tweet (most
       # commonly a retweet of someone quoting a news link). Capture its nested
       # quote so the innermost source isn't lost.
-      inner = quoted_src && (quoted_src["quoted_tweet"] || quoted_src["quote"])
+      inner = quoted_src && quoted_src["quoted_tweet"]
 
-      text = clean_text(t["text"] || t["full_text"] || "")
+      text = clean_text(t["text"].to_s)
       quoted_author = presence(quoted_src && dig_author(quoted_src))
-      quoted_text = presence(quoted_src && clean_text(quoted_src["text"] || quoted_src["full_text"] || ""))
+      quoted_text = presence(quoted_src && clean_text(quoted_src["text"].to_s))
 
       if kind == :retweet && (m = text.match(RT_PREFIX))
         quoted_author ||= m[1]
@@ -183,75 +188,68 @@ module Xtricate
       link_map = extract_link_map(t, retweeted, quoted, inner)
 
       Tweet.new(
-        id: presence(t["id"] || t["tweet_id"] || t["id_str"]),
+        id: presence(t["id"]),
         author: author,
         kind: kind,
         text: text,
-        created_at: parse_time(t["createdAt"] || t["created_at"]),
-        url: t["url"] || t["tweet_url"],
+        created_at: parse_time(t["createdAt"]),
+        url: t["url"],
         urls: urls.uniq,
-        like_count: int(t["likeCount"] || t["favorite_count"] || t["like_count"]),
-        retweet_count: int(t["retweetCount"] || t["retweet_count"]),
-        reply_count: int(t["replyCount"] || t["reply_count"]),
-        quote_count: int(t["quoteCount"] || t["quote_count"]),
-        quoted_id: presence(quoted_src && (quoted_src["id"] || quoted_src["tweet_id"] || quoted_src["id_str"])),
+        like_count: int(t["likeCount"]),
+        retweet_count: int(t["retweetCount"]),
+        reply_count: int(t["replyCount"]),
+        quote_count: int(t["quoteCount"]),
+        quoted_id: presence(quoted_src && quoted_src["id"]),
         quoted_author: quoted_author,
         quoted_text: quoted_text,
         quoted_inner_author: presence(inner && dig_author(inner)),
-        quoted_inner_text: presence(inner && clean_text(inner["text"] || inner["full_text"] || "")),
+        quoted_inner_text: presence(inner && clean_text(inner["text"].to_s)),
         source: :twitter,
         media: media,
         link_map: link_map,
         card: extract_card([t, retweeted, quoted, inner], link_map),
-        conversation_id: conv_id&.to_s,
-        thread_root_id: in_reply_to && conv_id ? nil : nil # filled in by ThreadAssembly later
+        conversation_id: presence(t["conversationId"]),
+        thread_root_id: nil # filled in by ThreadAssembly later
       )
     end
 
-    # Extract photo + video thumbnails from a tweet/entity object.
+    # Photo + video thumbnails. Xquik's mediaUrl is the image itself for a
+    # photo and the preview frame for a video or GIF; its url is only the t.co.
     def extract_media(t)
       return [] unless t.is_a?(Hash)
 
-      raw = t.dig("extendedEntities", "media") ||
-            t.dig("extended_entities", "media") ||
-            t.dig("entities", "media") ||
-            t["media"] ||
-            []
-      Array(raw).filter_map do |m|
+      Array(t["media"]).filter_map do |m|
         next unless m.is_a?(Hash)
 
-        type = case (m["type"] || m["media_type"]).to_s
-               when "photo", "image" then :photo
-               when "video"          then :video
-               when "animated_gif"   then :gif
+        image = presence(m["mediaUrl"])
+        next if image.nil?
+
+        type = case m["type"].to_s
+               when "video"        then :video
+               when "animated_gif" then :gif
                else :photo
                end
-        photo_url = m["media_url_https"] || m["media_url"] || m["url"]
-        thumb = m["preview_image_url"] || m["preview_url"] || photo_url
-        next if photo_url.nil? && thumb.nil?
-
-        MediaItem.new(type: type, url: photo_url || thumb, thumb: thumb || photo_url, alt: m["alt_text"] || m["ext_alt_text"])
+        MediaItem.new(type: type, url: image, thumb: image, alt: presence(m["altText"]))
       end
     end
 
     def dig_author(t)
-      t.dig("author", "userName") ||
-        t.dig("author", "screen_name") ||
-        t.dig("user", "screen_name") ||
-        t["author_username"] ||
-        t["screen_name"]
+      t.dig("author", "username")
     end
 
     def extract_urls(t)
       return [] unless t.is_a?(Hash)
 
-      entries = t.dig("entities", "urls") || t["urls"] || []
-      Array(entries).filter_map do |u|
-        next u if u.is_a?(String)
-
-        url = u["expanded_url"] || u["unwound_url"] || u["url"] || u["display_url"]
+      url_entities(t).filter_map do |u|
+        url = u["expanded_url"] || u["url"]
         url unless tco?(url)
       end
+    end
+
+    # A long post's links past the first 280 characters live only on noteTweet.
+    def url_entities(t)
+      (Array(t.dig("entities", "urls")) + Array(t.dig("noteTweet", "entities", "urls")))
+        .select { |u| u.is_a?(Hash) }
     end
 
     # Twitter's card for the link this tweet shared: real headline, description,
@@ -284,37 +282,23 @@ module Xtricate
       nil
     end
 
-    # binding_values arrives either as a list of {key:, value:} pairs or as a
-    # hash keyed by name, depending on the endpoint. Flatten both to name => string.
+    # bindingValues is undocumented; live responses key it by name, with text
+    # as bare strings and images as {url:, width:, height:}. Flatten to
+    # name => string.
     def card_values(card)
-      raw = card["binding_values"]
-      pairs =
-        case raw
-        when Array then raw.filter_map { |bv| [bv["key"], bv["value"]] if bv.is_a?(Hash) }
-        when Hash  then raw.map { |k, v| [k, v] }
-        else []
-        end
+      raw = card["bindingValues"]
+      return {} unless raw.is_a?(Hash)
 
-      pairs.each_with_object({}) do |(key, value), out|
-        next unless key && value.is_a?(Hash)
-
-        out[key] = value["string_value"] || value.dig("image_value", "url")
-      end
+      raw.transform_values { |value| value.is_a?(Hash) ? value["url"] : value }
     end
 
     def extract_link_map(*sources)
       sources.compact.each_with_object({}) do |src, map|
         next unless src.is_a?(Hash)
 
-        entries = Array(src.dig("entities", "urls")) +
-                  Array(src.dig("extendedEntities", "media")) +
-                  Array(src.dig("extended_entities", "media")) +
-                  Array(src.dig("entities", "media"))
-        entries.each do |e|
-          next unless e.is_a?(Hash)
-
-          short = e["url"]
-          expanded = e["expanded_url"] || e["unwound_url"]
+        links = url_entities(src).map { |u| [u["url"], u["expanded_url"]] }
+        media = Array(src["media"]).filter_map { |m| [m["url"], m["expandedUrl"]] if m.is_a?(Hash) }
+        (links + media).each do |short, expanded|
           next if short.nil? || expanded.nil? || !short.include?("t.co/")
 
           map[short] ||= expanded

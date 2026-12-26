@@ -10,7 +10,7 @@ module Xtricate
                 :include_replies, :max_solo_picks,
                 :max_payload_tweets, :payload_tweets_per_account,
                 :max_discoveries, :fetch_qps,
-                :twitterapi_key, :anthropic_key,
+                :xquik_key, :anthropic_key,
                 :gmail_address, :gmail_app_password,
                 :subscribers_raw
 
@@ -34,7 +34,7 @@ module Xtricate
       @max_discoveries                = Integer(yml.fetch("max_discoveries", 5))
       @fetch_qps                      = Integer(yml.fetch("fetch_qps", 4))
 
-      @twitterapi_key    = ENV["TWITTERAPI_IO_KEY"]
+      @xquik_key         = ENV["XQUIK_API_KEY"]
       @anthropic_key     = ENV["ANTHROPIC_API_KEY"]
       @gmail_address     = ENV["GMAIL_ADDRESS"]
       @gmail_app_password = ENV["GMAIL_APP_PASSWORD"]
@@ -48,7 +48,7 @@ module Xtricate
     # mode: :fetch_only, :dry_run, or :full
     def validate!(mode:, needs_twitter: true)
       errs = []
-      errs << "TWITTERAPI_IO_KEY is not set" if needs_twitter && blank?(twitterapi_key)
+      errs << "XQUIK_API_KEY is not set" if needs_twitter && blank?(xquik_key)
 
       if %i[dry_run full].include?(mode)
         errs << "ANTHROPIC_API_KEY is not set" if blank?(anthropic_key)

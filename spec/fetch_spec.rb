@@ -12,15 +12,15 @@ RSpec.describe Xtricate::Fetch do
     it "captures the nested quote when a retweet amplifies a quote tweet" do
       raw = {
         "id" => "200",
-        "author" => { "userName" => "DanielDenvir" },
+        "author" => { "username" => "DanielDenvir" },
         "text" => "",
         "retweeted_tweet" => {
           "id" => "100",
-          "author" => { "userName" => "infinite_jaz" },
+          "author" => { "username" => "infinite_jaz" },
           "text" => "We regret suggesting that international law is a matter of opinion",
           "quoted_tweet" => {
             "id" => "50",
-            "author" => { "userName" => "Reuters" },
+            "author" => { "username" => "Reuters" },
             "text" => "CORRECTION: Israel plans major settlement push across occupied West Bank"
           }
         }
@@ -38,15 +38,15 @@ RSpec.describe Xtricate::Fetch do
     it "captures the nested quote on a plain quote-of-a-quote" do
       raw = {
         "id" => "300",
-        "author" => { "userName" => "alice" },
+        "author" => { "username" => "alice" },
         "text" => "my take",
         "quoted_tweet" => {
           "id" => "100",
-          "author" => { "userName" => "bob" },
+          "author" => { "username" => "bob" },
           "text" => "bob's take",
-          "quote" => {
+          "quoted_tweet" => {
             "id" => "50",
-            "author" => { "userName" => "carol" },
+            "author" => { "username" => "carol" },
             "text" => "carol's original"
           }
         }
@@ -63,11 +63,11 @@ RSpec.describe Xtricate::Fetch do
     it "leaves inner-quote fields nil for a plain retweet" do
       raw = {
         "id" => "200",
-        "author" => { "userName" => "DanielDenvir" },
+        "author" => { "username" => "DanielDenvir" },
         "text" => "",
         "retweeted_tweet" => {
           "id" => "100",
-          "author" => { "userName" => "seth" },
+          "author" => { "username" => "seth" },
           "text" => "just a take, no quote"
         }
       }
@@ -82,7 +82,7 @@ RSpec.describe Xtricate::Fetch do
 
   describe "#normalize on a stubbed retweet" do
     def stub_retweet(outer_text, stub = { "id" => "", "text" => "" })
-      normalize({ "id" => "200", "author" => { "userName" => "willmenaker" },
+      normalize({ "id" => "200", "author" => { "username" => "willmenaker" },
                   "text" => outer_text, "retweeted_tweet" => stub })
     end
 
@@ -106,16 +106,16 @@ RSpec.describe Xtricate::Fetch do
     end
 
     it "keeps a post that has no text but does have media" do
-      raw = { "id" => "300", "author" => { "userName" => "alice" }, "text" => "",
-              "extendedEntities" => { "media" => [{ "type" => "photo",
-                                                    "media_url_https" => "https://pbs.twimg.com/media/a.jpg" }] } }
+      raw = { "id" => "300", "author" => { "username" => "alice" }, "text" => "",
+              "media" => [{ "type" => "photo", "url" => "https://t.co/a",
+                            "mediaUrl" => "https://pbs.twimg.com/media/a.jpg" }] }
 
       expect(normalize(raw).media.size).to eq(1)
     end
 
     it "prefers the amplified post's own text when the API supplies it" do
       t = stub_retweet("RT @seth: truncated ver…",
-                       { "id" => "100", "author" => { "userName" => "seth" },
+                       { "id" => "100", "author" => { "username" => "seth" },
                          "text" => "the whole thing, untruncated" })
 
       expect(t.quoted_text).to eq("the whole thing, untruncated")
@@ -125,7 +125,7 @@ RSpec.describe Xtricate::Fetch do
 
   describe "#normalize card" do
     def card_tweet(card, entities: nil)
-      raw = { "id" => "300", "author" => { "userName" => "AntonJaegermm" },
+      raw = { "id" => "300", "author" => { "username" => "AntonJaegermm" },
               "text" => "wild story https://t.co/V1llVgJkHt", "card" => card }
       raw["entities"] = entities if entities
       normalize(raw)
@@ -133,14 +133,13 @@ RSpec.describe Xtricate::Fetch do
 
     def wsj_card
       { "url" => "https://t.co/V1llVgJkHt",
-        "binding_values" => [
-          { "key" => "title",
-            "value" => { "string_value" => "His Wedding Guests Were Arriving—Just as His $45 Billion Fund Was Falling Apart " } },
-          { "key" => "description", "value" => { "string_value" => "Hailed as the &lsquo;Nostradamus of AI.&rsquo;" } },
-          { "key" => "vanity_url", "value" => { "string_value" => "wsj.com" } },
-          { "key" => "thumbnail_image", "value" => { "image_value" => { "url" => "https://pbs.twimg.com/card_img/small.jpg" } } },
-          { "key" => "photo_image_full_size_large", "value" => { "image_value" => { "url" => "https://pbs.twimg.com/card_img/large.jpg" } } }
-        ] }
+        "bindingValues" => {
+          "title" => "His Wedding Guests Were Arriving—Just as His $45 Billion Fund Was Falling Apart ",
+          "description" => "Hailed as the &lsquo;Nostradamus of AI.&rsquo;",
+          "vanity_url" => "wsj.com",
+          "thumbnail_image" => { "url" => "https://pbs.twimg.com/card_img/small.jpg", "width" => 267, "height" => 150 },
+          "photo_image_full_size_large" => { "url" => "https://pbs.twimg.com/card_img/large.jpg", "width" => 800, "height" => 419 }
+        } }
     end
 
     let(:entities) do
@@ -159,8 +158,7 @@ RSpec.describe Xtricate::Fetch do
 
     it "trims the non-breaking space Twitter pads card titles with" do
       card = { "url" => "https://t.co/V1llVgJkHt",
-               "binding_values" => [{ "key" => "title",
-                                      "value" => { "string_value" => "A headline\u00a0" } }] }
+               "bindingValues" => { "title" => "A headline\u00a0" } }
 
       expect(card_tweet(card, entities: entities).card.title).to eq("A headline")
     end
@@ -175,23 +173,22 @@ RSpec.describe Xtricate::Fetch do
       expect(card_tweet(wsj_card).card).to be_nil
     end
 
-    it "reads binding_values handed over as a hash instead of a list" do
-      card = { "url" => "https://t.co/V1llVgJkHt",
-               "binding_values" => { "title" => { "string_value" => "A headline" } } }
+    it "is nil for a card X sent without binding values" do
+      card = { "url" => "", "name" => "" }
 
-      expect(card_tweet(card, entities: entities).card.title).to eq("A headline")
+      expect(card_tweet(card, entities: entities).card).to be_nil
     end
 
     it "is nil when the tweet shared no link" do
-      raw = { "id" => "400", "author" => { "userName" => "alice" }, "text" => "no card here" }
+      raw = { "id" => "400", "author" => { "username" => "alice" }, "text" => "no card here" }
 
       expect(normalize(raw).card).to be_nil
     end
 
     it "takes the card off the retweeted post when the follower only retweeted" do
-      raw = { "id" => "500", "author" => { "userName" => "willmenaker" },
+      raw = { "id" => "500", "author" => { "username" => "willmenaker" },
               "text" => "RT @AntonJaegermm: wild story https://t.co/V1llVgJkHt",
-              "retweeted_tweet" => { "id" => "300", "author" => { "userName" => "AntonJaegermm" },
+              "retweeted_tweet" => { "id" => "300", "author" => { "username" => "AntonJaegermm" },
                                      "text" => "wild story https://t.co/V1llVgJkHt",
                                      "card" => wsj_card, "entities" => entities } }
 
@@ -203,20 +200,18 @@ RSpec.describe Xtricate::Fetch do
     it "maps t.co shortlinks to their expansions from url and media entities" do
       raw = {
         "id" => "300",
-        "author" => { "userName" => "kenklippenstein" },
+        "author" => { "username" => "kenklippenstein" },
         "text" => "worth a read https://t.co/article https://t.co/photo",
         "entities" => {
           "urls" => [
             { "url" => "https://t.co/article", "expanded_url" => "https://www.example.com/p/story" }
           ]
         },
-        "extendedEntities" => {
-          "media" => [
-            { "type" => "photo", "url" => "https://t.co/photo",
-              "expanded_url" => "https://x.com/kenklippenstein/status/300/photo/1",
-              "media_url_https" => "https://pbs.twimg.com/media/abc.jpg" }
-          ]
-        }
+        "media" => [
+          { "type" => "photo", "url" => "https://t.co/photo",
+            "expandedUrl" => "https://x.com/kenklippenstein/status/300/photo/1",
+            "mediaUrl" => "https://pbs.twimg.com/media/abc.jpg" }
+        ]
       }
 
       expect(normalize(raw).link_map).to eq(
@@ -228,11 +223,11 @@ RSpec.describe Xtricate::Fetch do
     it "collects expansions from the retweeted and quoted posts too" do
       raw = {
         "id" => "400",
-        "author" => { "userName" => "DanielDenvir" },
+        "author" => { "username" => "DanielDenvir" },
         "text" => "",
         "retweeted_tweet" => {
           "id" => "100",
-          "author" => { "userName" => "bob" },
+          "author" => { "username" => "bob" },
           "text" => "these are positions https://t.co/outer",
           "entities" => {
             "urls" => [
@@ -241,7 +236,7 @@ RSpec.describe Xtricate::Fetch do
           },
           "quoted_tweet" => {
             "id" => "50",
-            "author" => { "userName" => "carol" },
+            "author" => { "username" => "carol" },
             "text" => "carol's original https://t.co/inner",
             "entities" => {
               "urls" => [
@@ -259,7 +254,7 @@ RSpec.describe Xtricate::Fetch do
     end
 
     it "is empty when the payload carries no entities" do
-      raw = { "id" => "500", "author" => { "userName" => "alice" }, "text" => "no links here" }
+      raw = { "id" => "500", "author" => { "username" => "alice" }, "text" => "no links here" }
 
       expect(normalize(raw).link_map).to eq({})
     end
@@ -270,8 +265,9 @@ RSpec.describe Xtricate::Fetch do
       def success? = status.between?(200, 299)
     end
 
-    def ok(tweets = [])
-      Response.new(status: 200, body: JSON.generate("tweets" => tweets), headers: {})
+    def ok(tweets = [], next_cursor: nil)
+      body = { "tweets" => tweets, "has_next_page" => !next_cursor.nil?, "next_cursor" => next_cursor.to_s }
+      Response.new(status: 200, body: JSON.generate(body), headers: {})
     end
 
     def error(status, headers: {})
@@ -279,14 +275,16 @@ RSpec.describe Xtricate::Fetch do
     end
 
     class RecordingConn
-      attr_reader :calls
+      attr_reader :calls, :endpoints
 
       def initialize(responses)
         @responses = responses
         @calls = []
+        @endpoints = []
       end
 
-      def get(_endpoint, params)
+      def get(endpoint, params)
+        @endpoints << endpoint
         @calls << params
         @responses.shift || raise("no response queued for call #{@calls.size}")
       end
@@ -303,7 +301,7 @@ RSpec.describe Xtricate::Fetch do
 
     describe "window bounds" do
       def tweet_at(id, time)
-        { "id" => id, "author" => { "userName" => "dril" }, "text" => "post #{id}",
+        { "id" => id, "author" => { "username" => "dril" }, "text" => "post #{id}",
           "createdAt" => time.iso8601 }
       end
 
@@ -334,6 +332,52 @@ RSpec.describe Xtricate::Fetch do
         tweets = fetcher_for(conn, since: Time.new(2026, 8, 1)).fetch_account("dril")
 
         expect(tweets.map(&:id)).to eq(%w[2 1])
+      end
+
+      it "passes over an old pinned post instead of ending the account on it" do
+        pinned = tweet_at("1", Time.new(2025, 1, 1)).merge("isPinned" => true)
+        conn = RecordingConn.new([ok([pinned, tweet_at("3", Time.new(2026, 8, 6)),
+                                      tweet_at("2", Time.new(2026, 8, 5))])])
+
+        tweets = fetcher_for(conn, since: Time.new(2026, 8, 1)).fetch_account("dril")
+
+        expect(tweets.map(&:id)).to eq(%w[3 2])
+      end
+
+      it "hands the window to the server so out-of-window posts are not billed" do
+        conn = RecordingConn.new([ok])
+
+        fetcher_for(conn, since: Time.utc(2026, 8, 1), until_at: Time.utc(2026, 8, 8)).fetch_account("dril")
+
+        expect(conn.calls.first).to include(sinceTime: "2026-08-01T00:00:00Z", untilTime: "2026-08-08T00:00:00Z")
+      end
+    end
+
+    describe "pagination" do
+      it "reads the handle's timeline from its own path" do
+        conn = RecordingConn.new([ok])
+
+        fetcher_for(conn).fetch_account("dril")
+
+        expect(conn.endpoints).to eq(["/api/v1/x/users/dril/tweets"])
+      end
+
+      it "follows next_cursor past an empty page that still reports more" do
+        raw = { "id" => "1", "author" => { "username" => "dril" }, "text" => "hello" }
+        conn = RecordingConn.new([ok([], next_cursor: "c1"), ok([raw])])
+
+        tweets = fetcher_for(conn).fetch_account("dril")
+
+        expect(conn.calls.map { |c| c[:cursor] }).to eq([nil, "c1"])
+        expect(tweets.map(&:id)).to eq(%w[1])
+      end
+
+      it "stops when the last page sends an empty cursor" do
+        conn = RecordingConn.new([ok([], next_cursor: "")])
+
+        fetcher_for(conn).fetch_account("dril")
+
+        expect(conn.calls.size).to eq(1)
       end
     end
 
@@ -373,7 +417,7 @@ RSpec.describe Xtricate::Fetch do
 
     describe "retries" do
       it "retries a rate-limited request and keeps the tweets from the retry" do
-        raw = { "id" => "1", "author" => { "userName" => "dril" }, "text" => "hello",
+        raw = { "id" => "1", "author" => { "username" => "dril" }, "text" => "hello",
                 "createdAt" => "Mon Jan 06 12:00:00 +0000 2025" }
         conn = RecordingConn.new([error(429), ok([raw])])
 

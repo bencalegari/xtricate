@@ -1,7 +1,7 @@
 RSpec.describe Xtricate::Config do
   def config(**env)
     original = ENV.to_hash
-    %w[TWITTERAPI_IO_KEY ANTHROPIC_API_KEY GMAIL_ADDRESS GMAIL_APP_PASSWORD
+    %w[XQUIK_API_KEY ANTHROPIC_API_KEY GMAIL_ADDRESS GMAIL_APP_PASSWORD
        XTRICATE_SUBSCRIBERS].each { |k| ENV.delete(k) }
     env.each { |k, v| ENV[k.to_s] = v }
     described_class.new("timezone" => "America/Denver", "lookback_days" => 5)
@@ -10,16 +10,12 @@ RSpec.describe Xtricate::Config do
   end
 
   let(:all_keys) do
-    { TWITTERAPI_IO_KEY: "t", ANTHROPIC_API_KEY: "a", GMAIL_ADDRESS: "g", GMAIL_APP_PASSWORD: "p" }
+    { XQUIK_API_KEY: "t", ANTHROPIC_API_KEY: "a", GMAIL_ADDRESS: "g", GMAIL_APP_PASSWORD: "p" }
   end
 
   describe "defaults" do
     it "leaves replies off, so a new subscriber is not billed for them" do
       expect(described_class.new({}).include_replies).to be(false)
-    end
-
-    it "paces requests under the twitterapi.io Starter plan's 5/s limit" do
-      expect(described_class.new({}).fetch_qps).to be < 5
     end
 
     it "caps the sections and payload that would otherwise grow with the follow list" do
@@ -55,24 +51,24 @@ RSpec.describe Xtricate::Config do
     expect { config(**all_keys).validate!(mode: :full) }.not_to raise_error
   end
 
-  it "skips the twitterapi key when nobody follows a Twitter account" do
+  it "skips the Xquik key when nobody follows a Twitter account" do
     expect { config(ANTHROPIC_API_KEY: "a").validate!(mode: :dry_run, needs_twitter: false) }
       .not_to raise_error
   end
 
-  it "demands the twitterapi key when someone does" do
+  it "demands the Xquik key when someone does" do
     expect { config(ANTHROPIC_API_KEY: "a").validate!(mode: :dry_run) }
-      .to raise_error(Xtricate::ConfigError, /TWITTERAPI_IO_KEY/)
+      .to raise_error(Xtricate::ConfigError, /XQUIK_API_KEY/)
   end
 
   it "demands the Anthropic key only once Claude is involved" do
-    expect { config(TWITTERAPI_IO_KEY: "t").validate!(mode: :fetch_only) }.not_to raise_error
-    expect { config(TWITTERAPI_IO_KEY: "t").validate!(mode: :dry_run) }
+    expect { config(XQUIK_API_KEY: "t").validate!(mode: :fetch_only) }.not_to raise_error
+    expect { config(XQUIK_API_KEY: "t").validate!(mode: :dry_run) }
       .to raise_error(Xtricate::ConfigError, /ANTHROPIC_API_KEY/)
   end
 
   it "demands the Gmail credentials only for a live send" do
-    keys = { TWITTERAPI_IO_KEY: "t", ANTHROPIC_API_KEY: "a" }
+    keys = { XQUIK_API_KEY: "t", ANTHROPIC_API_KEY: "a" }
 
     expect { config(**keys).validate!(mode: :dry_run) }.not_to raise_error
     expect { config(**keys).validate!(mode: :full) }

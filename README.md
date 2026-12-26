@@ -5,7 +5,7 @@ the twitter company makes me not happy-- thats okay, [ill still keep drinking th
 ## How it works
 
 ```
-subscribers ──► fetch once (twitterapi.io / Bluesky) ──► per-subscriber slice
+subscribers ──► fetch once (Xquik / Bluesky) ──────────► per-subscriber slice
                                                                 │
                                           cluster by article ──► Claude grouping
                                                                 │
@@ -46,7 +46,7 @@ cp .env.example .env   # API keys only
 
 | Var | Where | Notes |
 | --- | --- | --- |
-| `TWITTERAPI_IO_KEY` | twitterapi.io dashboard → API Key | Add a few $ of balance. Not your Twitter login. |
+| `XQUIK_API_KEY` | dashboard.xquik.com → API Keys | Starts with `xq_`. Add a few $ of credits. Not your Twitter login. |
 | `ANTHROPIC_API_KEY` | console.anthropic.com → API Keys | Separate from any Claude subscription; pay-as-you-go. Starts with `sk-ant-`. |
 | `GMAIL_ADDRESS` / `GMAIL_APP_PASSWORD` | myaccount.google.com → Security → App passwords | Requires 2-Step Verification on. Only needed for live email, not `--dry-run`. |
 | `XTRICATE_TWITTER_VIEWER` | optional | Logged-out viewer for tweet permalinks. Defaults to `https://twitterviewer.net`. Set this if that host disappears — X Corp takes these down periodically (twitterwebviewer.com, nitter.net and xcancel.com all went dark in August 2026). Each card also links to X's own embed and the raw x.com URL, so a dead viewer is not a dead digest. |
@@ -74,11 +74,11 @@ Gitignored, so it stays out of this public repo. Copy `subscribers.example.yml` 
 ## Run it locally
 
 ```bash
-# 1. Sanity-check fetching against a few accounts (needs only TWITTERAPI_IO_KEY)
+# 1. Sanity-check fetching against a few accounts (needs only XQUIK_API_KEY)
 bin/digest --fetch-only --limit 3
 
 # 2. Generate the digest to a local file and open it — review/tune before any email
-#    (needs TWITTERAPI_IO_KEY + ANTHROPIC_API_KEY)
+#    (needs XQUIK_API_KEY + ANTHROPIC_API_KEY)
 bin/digest --dry-run && open digest.html
 
 # 3. The real thing: fetch, summarize, and email
@@ -160,7 +160,7 @@ parsing, gist loading, per-subscriber slicing and timezones, and the renderer's 
 
 1. Push this repo to GitHub.
 2. Repo → **Settings → Secrets and variables → Actions** → add:
-   `XTRICATE_SUBSCRIBERS`, `TWITTERAPI_IO_KEY`, `ANTHROPIC_API_KEY`, `GMAIL_ADDRESS`,
+   `XTRICATE_SUBSCRIBERS`, `XQUIK_API_KEY`, `ANTHROPIC_API_KEY`, `GMAIL_ADDRESS`,
    `GMAIL_APP_PASSWORD`.
 3. Only `config.yml` is committed; everything personal lives in secrets and gists.
 4. The workflow in `.github/workflows/weekly-digest.yml` runs every Monday. Use the
@@ -181,7 +181,7 @@ Global knobs, shared by every subscriber.
 | `model` | `claude-sonnet-4-6` | Claude model used to write the digest |
 | `max_tweets_per_account` | 100 | Per-account fetch cap |
 | `include_replies` | `false` | Fetch replies too, so self-threads assemble. Costs roughly 30–40% more; a subscriber may override |
-| `fetch_qps` | 4 | Sustained requests/second per source. Keep under your twitterapi.io plan's QPS limit |
+| `fetch_qps` | 4 | Sustained requests/second per source. Xquik allows far more; this just keeps runs polite |
 | `max_solo_picks` | 25 | Accounts shown in "Everyone else", loudest first; a subscriber may override |
 | `max_payload_tweets` | 150 | Posts sent to Claude per run; a subscriber may override |
 | `payload_tweets_per_account` | 3 | Posts each account is guaranteed before leftover budget is filled by engagement; a subscriber may override |
@@ -193,36 +193,28 @@ Global knobs, shared by every subscriber.
 ## Cost
 
 Anthropic is a few cents per subscriber per run — the payload is capped, so it does not
-grow with the follow list. GitHub Actions and Gmail are free. twitterapi.io is the real
-bill, and it scales with how many *pages* of timeline get fetched.
+grow with the follow list. GitHub Actions and Gmail are free. Xquik is the real bill, and
+it scales with how many *posts* fall inside the window.
 
-twitterapi.io charges 100k credits per dollar and 15 credits per tweet returned.
-`last_tweets` has no page-size parameter and returns 20 tweets per page, so **one page
-costs 300 credits** — billed in full even when most of the page falls outside the
-lookback window. An account posting under 20 times a week is one page; 100+ posts hits
-the `max_tweets_per_account` cap at five. Weekly runs, on the Starter plan:
+Xquik charges 1 credit per tweet returned; pay-as-you-go credits cost $0.00015 each
+($10 buys 66,666) and do not expire. Empty pages, failed calls and rate-limited calls are
+free. The fetcher sends the window to Xquik (`sinceTime` / `untilTime`) and asks for up to
+`max_tweets_per_account` per page, so only in-window posts are billed and most accounts
+take one request. Weekly runs, pay-as-you-go:
 
-| Accounts followed | ~1 page each | ~3 pages each | 5 pages each |
+| Accounts followed | ~20 posts/week each | ~60 posts/week each | 100+ (capped) |
 | --- | --- | --- | --- |
-| 25 | <$1/mo | <$1/mo | ~$1/mo |
-| 500 | ~$7/mo | ~$18/mo | ~$30/mo |
-| 2,000 | ~$29/mo | ~$72/mo | ~$120/mo |
+| 25 | <$1/mo | ~$1/mo | ~$2/mo |
+| 500 | ~$7/mo | ~$20/mo | ~$33/mo |
+| 2,000 | ~$26/mo | ~$78/mo | ~$130/mo |
 
-`include_replies: true` roughly doubles the pages for a heavy poster, because replies to
-other people are returned, billed, and then discarded — only self-replies are kept, and
-those are what make threads work. Leave it off unless threads matter to that subscriber.
+`include_replies: true` costs more for a heavy poster, because replies to other people are
+returned, billed, and then discarded — only self-replies are kept, and those are what make
+threads work. Leave it off unless threads matter to that subscriber.
 
-Plan choice matters less than it looks: the top-up bonus matches the subscription bonus,
-so overage bills at the same rate. Starter ($29/mo, 108k credits per dollar) beats
-Builder until ~10.8M credits/month and Pro until ~22.7M — a bigger plan costs more, it
-does not buy a better deal until you actually consume that much.
+The monthly plans (Starter $20 / 140k credits, Pro $99 / 770k, Business $199 / 1.67M) only
+shave the per-credit rate; pay-as-you-go is fine until a run consumes that much. Prices as
+of December 2026 — check the Xquik dashboard before trusting this table.
 
-Unused credits **do not expire**, so a month under the plan allowance banks the
-remainder rather than wasting it. Each tier also rebates a share of every payment
-(Starter 5%, Pro 15%) as bonus credits released over the following 12 months, so the
-rebate ramps up across the first year and only reaches its headline value once twelve
-installments overlap. Rebate installments *do* expire 31 days after release, unlike plan
-credits.
-
-The plan's QPS limit is the real constraint — set `fetch_qps` below it. A 2,000-account
-run at Starter's 5 QPS spends 13–33 minutes in the fetch phase alone.
+Rate limits are generous (500 reads/second per account), so `fetch_qps` is about being
+polite, not about staying under a cap.

@@ -2,7 +2,7 @@ source "https://rubygems.org"
 
 ruby ">= 3.2"
 
-gem "faraday", "~> 2.14"   # HTTP client for twitterapi.io
+gem "faraday", "~> 2.14"   # HTTP client for Xquik
 gem "anthropic", "~> 1.0"  # official Anthropic SDK for summarization
 gem "mail", "~> 2.9"       # Gmail SMTP delivery
 gem "dotenv", "~> 3.0"     # load .env for local/dry runs
